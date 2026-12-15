@@ -1,0 +1,104 @@
+<!DOCTYPE html>
+<html lang="zh"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>IterCAD 训练状态</title>
+<style>
+:root{--bg:#fafaf9;--fg:#1c1917;--mut:#78716c;--line:#e7e5e4;--run:#16a34a;--q:#d97706;--free:#e7e5e4;--idle:#93c5fd;--acc:#2563eb;--bad:#dc2626}
+@media(prefers-color-scheme:dark){:root{--bg:#1c1917;--fg:#f5f5f4;--mut:#a8a29e;--line:#44403c;--free:#44403c;--idle:#1e40af}}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.5 system-ui,sans-serif}
+main{max-width:960px;margin:40px auto;padding:0 20px}
+h1{font-size:22px;margin:0 0 4px}h2{font-size:15px;margin:26px 0 8px;color:var(--mut);font-weight:600}
+.mut{color:var(--mut);font-size:13px}
+.kpis{display:flex;gap:28px;margin:24px 0;flex-wrap:wrap}.kpi b{display:block;font-size:28px;font-variant-numeric:tabular-nums}
+.kpi b.ok{color:var(--run)}.kpi b.bad{color:var(--bad)}.kpi b.warn{color:var(--q)}
+.bar{display:flex;gap:3px;margin:8px 0 6px}.bar i{flex:1;height:40px;border-radius:3px;background:var(--free);font-style:normal;font-size:10px;text-align:center;color:#fff;display:flex;flex-direction:column;justify-content:center;line-height:1.25}
+.busy{background:var(--run)!important}.idle{background:var(--idle)!important;color:var(--fg)!important}
+.legend{display:flex;gap:16px;margin-bottom:8px}.legend span{display:inline-flex;align-items:center;gap:6px}.legend i{display:inline-block;width:14px;height:14px;border-radius:3px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertical-align:top}th{color:var(--mut);font-weight:500;font-size:13px}
+.st{font-weight:600}.st.R{color:var(--run)}.st.D{color:var(--mut)}.st.F{color:var(--bad)}
+.chartbox{border:1px solid var(--line);border-radius:8px;padding:12px;margin:8px 0}
+.minis{display:flex;gap:10px;flex-wrap:wrap}.minis .chartbox{flex:1;min-width:280px}
+select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:13px}
+.banner{background:var(--bad);color:#fff;border-radius:8px;padding:10px 14px;margin:14px 0;font-size:14px;display:none}
+svg text{fill:var(--mut);font-size:11px;font-family:system-ui}
+svg .grid{stroke:var(--line);stroke-width:1}
+</style></head><body><main>
+<h1>IterCAD 训练状态</h1>
+<div class="mut" id="meta">加载中…</div>
+<div class="banner" id="banner"></div>
+<div class="kpis">
+<div class="kpi"><span class="mut">训练状态</span><b id="kstate">–</b></div>
+<div class="kpi"><span class="mut">最新 loss</span><b id="kloss">–</b></div>
+<div class="kpi"><span class="mut">训练步数</span><b id="kstep">–</b></div>
+<div class="kpi"><span class="mut">空闲 GPU</span><b id="kfree">–</b></div>
+<div class="kpi"><span class="mut">推理服务</span><b id="ksvc">–</b></div>
+<div class="kpi"><span class="mut">系统盘剩余</span><b id="kdisk">–</b></div>
+</div>
+<h2>ppu7 · 16 卡实测（利用率 / 显存）</h2>
+<div class="bar" id="bar"></div>
+<div class="legend mut"><span><i class="busy"></i>在用</span><span><i class="idle"></i>空闲</span><span>GPU0 = 8000/8001 双 vLLM 推理；训练用卡见运行表</span></div>
+<h2>Loss 曲线 <select id="runsel"></select></h2>
+<div class="chartbox"><svg id="losschart" width="100%" height="260" viewBox="0 0 900 260" preserveAspectRatio="none"></svg></div>
+<div class="minis">
+<div class="chartbox"><div class="mut">grad_norm</div><svg id="gradchart" width="100%" height="160" viewBox="0 0 440 160" preserveAspectRatio="none"></svg></div>
+<div class="chartbox"><div class="mut">token_acc</div><svg id="accchart" width="100%" height="160" viewBox="0 0 440 160" preserveAspectRatio="none"></svg></div>
+</div>
+<h2>训练运行</h2>
+<table><thead><tr><th>运行</th><th>状态</th><th>步数</th><th>最新 loss</th><th>token_acc</th><th>速度</th><th>显存</th><th>checkpoint</th></tr></thead><tbody id="tb"></tbody></table>
+<h2>推理 / 监控服务</h2>
+<table><thead><tr><th>端口</th><th>服务</th><th>HTTP</th></tr></thead><tbody id="svctb"></tbody></table>
+<p class="mut">每 10 分钟通过 SSH 在 ppu7 只读探测一次（nvidia-smi / logging.jsonl / 服务健康检查），推送 GitHub Pages；网页每 60 秒自动刷新，数据比实际晚 0–10 分钟。loss 数据来自 ms-swift 的 logging.jsonl，逐 logging step 记录。</p>
+</main><script>
+let D=null,RUN=0;
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+async function load(){try{D=await (await fetch('data.json?'+Date.now())).json()}catch(e){}render()}
+function chart(svg,pts,key,color,W,H){
+ const el=$(svg);if(!pts.length){el.innerHTML='<text x="20" y="30">暂无数据</text>';return}
+ const P=pts.filter(p=>p[key]!=null);if(!P.length){el.innerHTML='<text x="20" y="30">暂无数据</text>';return}
+ const L=52,R=14,T=12,B=26,xs=P.map(p=>p.step),ys=P.map(p=>p[key]);
+ let x0=Math.min(...xs),x1=Math.max(...xs),y0=Math.min(...ys),y1=Math.max(...ys);
+ if(x1===x0)x1=x0+1;const pad=(y1-y0)*0.08||0.05;y0-=pad;y1+=pad;
+ const X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
+ let s='';
+ for(let i=0;i<=4;i++){const yv=y0+(y1-y0)*i/4,y=Y(yv);
+  s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="4" y="${y+4}">${yv<0.01||yv>=1000?yv.toExponential(1):(+yv.toFixed(4))}</text>`}
+ for(let i=0;i<=4;i++){const xv=Math.round(x0+(x1-x0)*i/4);s+=`<text x="${X(xv)-10}" y="${H-8}">${xv}</text>`}
+ const path=P.map((p,i)=>(i?'L':'M')+X(p.step).toFixed(1)+' '+Y(p[key]).toFixed(1)).join('');
+ s+=`<path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>`;
+ if(P.length<=60)for(const p of P)s+=`<circle cx="${X(p.step)}" cy="${Y(p[key])}" r="2.5" fill="${color}"/>`;
+ const lp=P[P.length-1];s+=`<text x="${Math.min(X(lp.step)+6,W-70)}" y="${Y(lp[key])-6}" style="fill:${color};font-weight:600">${(+lp[key].toFixed(4))}</text>`;
+ el.innerHTML=s}
+function render(){
+ if(!D)return;
+ $('meta').textContent='主机 ppu7 · 最后采集：'+new Date(D.updated_at).toLocaleString()+(D.ssh_ok?'':'（探测失败，显示上次数据）');
+ const b=$('banner');
+ if(!D.ssh_ok){b.style.display='block';b.textContent='⚠ SSH 探测失败：'+(D.error||'未知')+' — 以下为最后一次成功采集的数据'}else b.style.display='none';
+ const gpus=D.gpus||[],runs=D.runs||[],svc=D.services||{};
+ const free=gpus.filter(g=>g.util<10&&g.mem<2000).length;
+ const svcOk=['8000','8001'].filter(p=>svc[p]&&svc[p].http===200).length;
+ const run=runs[RUN]||runs[0];
+ const running=!!D.training_running;
+ $('kstate').textContent=running?'运行中':(runs.length?'未运行':'未启动');
+ $('kstate').className=running?'ok':(D.ssh_ok?'':'bad');
+ $('kloss').textContent=run&&run.latest?run.latest.loss.toFixed(4):'–';
+ $('kstep').textContent=run&&run.latest?(run.latest.step+(run.total_steps?'/'+run.total_steps:'')):'–';
+ $('kfree').textContent=gpus.length?free+' / '+gpus.length:'–';
+ $('ksvc').textContent=svcOk+' / 2';$('ksvc').className=svcOk===2?'ok':'bad';
+ $('kdisk').textContent=D.disk_free_gb!=null?D.disk_free_gb+' GB':'–';
+ $('kdisk').className=D.disk_free_gb!=null&&D.disk_free_gb<30?'warn':'';
+ $('bar').innerHTML=gpus.map(g=>{const busy=g.util>=10||g.mem>=2000;
+  return `<i class="${busy?'busy':'idle'}" title="GPU${g.i}: util ${g.util}%, mem ${g.mem}/${g.total} MiB"><span>${g.i}</span><span>${g.util}%</span><span>${(g.mem/1024).toFixed(0)}G</span></i>`}).join('');
+ const sel=$('runsel');
+ if(sel.options.length!==runs.length){sel.innerHTML=runs.map((r,i)=>`<option value="${i}">${esc(r.name)}</option>`).join('');sel.onchange=()=>{RUN=+sel.value;render()}}
+ if(runs.length){sel.style.display='';const pts=run.points||[];
+  chart('losschart',pts,'loss','#16a34a',900,260);
+  chart('gradchart',pts,'grad_norm','#d97706',440,160);
+  chart('accchart',pts,'token_acc','#2563eb',440,160);
+ }else{sel.style.display='none';chart('losschart',[],'loss','#16a34a',900,260);chart('gradchart',[],'grad_norm','#d97706',440,160);chart('accchart',[],'token_acc','#2563eb',440,160)}
+ $('tb').innerHTML=runs.map(r=>{const l=r.latest||{};
+  const st=r.finished?['D','已完成']:(running&&r.active?['R','运行中']:['D','已停止']);
+  return `<tr><td>${esc(r.name)}<br><span class="mut">${esc(r.model||'')} · ${esc(r.deepspeed||'')}</span></td><td class="st ${st[0]}">${st[1]}</td><td>${l.step!=null?l.step+(r.total_steps?'/'+r.total_steps:''):'–'}</td><td>${l.loss!=null?(+l.loss.toFixed(4)):'–'}</td><td>${l.token_acc!=null?(+l.token_acc.toFixed(4)):'–'}</td><td>${l.speed!=null?l.speed+' s/it':'–'}</td><td>${l.mem!=null?l.mem+' GiB':'–'}</td><td>${(r.checkpoints||[]).length?(r.checkpoints||[]).join(', '):'–'}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有训练运行（全量 SFT 待启动；smoke 验证运行会显示在这里）</td></tr>';
+ $('svctb').innerHTML=Object.entries(svc).map(([p,s])=>`<tr><td>${p}</td><td>${esc(s.role)}</td><td class="st ${s.http===200?'R':'F'}">${s.http||'超时'}</td></tr>`).join('')}
+load();setInterval(load,60000);
+</script></body></html>
