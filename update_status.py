@@ -131,6 +131,11 @@ try:
         except Exception: pass
 except Exception: pass
 out["eval_results"] = ev
+
+ref = {}
+try: ref = json.loads(Path("/workspace/lyb_ppu/eval_watch/reference.json").read_text())
+except Exception: pass
+out["eval_reference"] = ref
 if runs and procs:
     newest = max(runs, key=lambda r: r.get("started") or 0)
     newest["active"] = True

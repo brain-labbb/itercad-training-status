@@ -45,7 +45,8 @@ svg .grid{stroke:var(--line);stroke-width:1}
 </div>
 <h2>训练运行</h2>
 <table><thead><tr><th>运行</th><th>状态</th><th>步数</th><th>最新 loss</th><th>token_acc</th><th>速度</th><th>显存</th><th>checkpoint</th></tr></thead><tbody id="tb"></tbody></table>
-<h2>持续评测（Draw20 / Edit10，每个 checkpoint 自动跑）</h2>
+<h2>持续评测（Draw100 / Edit50，每个 checkpoint 自动跑；虚线=base/RL 参考）</h2>
+<div class="chartbox"><svg id="evalchart" width="100%" height="240" viewBox="0 0 900 240" preserveAspectRatio="none"></svg></div>
 <table><thead><tr><th>step</th><th>Draw 成功率</th><th>Draw AUC-TR</th><th>Draw meanCD</th><th>Edit 成功率</th><th>Edit AUC-TR</th><th>Edit meanCD</th><th>时间</th></tr></thead><tbody id="evaltb"></tbody></table>
 <h2>推理 / 监控服务</h2>
 <table><thead><tr><th>端口</th><th>服务</th><th>HTTP</th></tr></thead><tbody id="svctb"></tbody></table>
@@ -71,6 +72,23 @@ function chart(svg,pts,key,color,W,H){
  if(P.length<=60)for(const p of P)s+=`<circle cx="${X(p.step)}" cy="${Y(p[key])}" r="2.5" fill="${color}"/>`;
  const lp=P[P.length-1];s+=`<text x="${Math.min(X(lp.step)+6,W-70)}" y="${Y(lp[key])-6}" style="fill:${color};font-weight:600">${(+lp[key].toFixed(4))}</text>`;
  el.innerHTML=s}
+function evalChart(svg,ev,ref){
+ const el=$(svg);const W=900,H=240,L=46,R=14,T=16,B=26;
+ const D=ev.filter(e=>e.draw&&e.draw.success_rate!=null).map(e=>({x:e.step,y:e.draw.success_rate}));
+ const E=ev.filter(e=>e.edit&&e.edit.success_rate!=null).map(e=>({x:e.step,y:e.edit.success_rate}));
+ const all=[...D,...E];
+ if(!all.length){el.innerHTML='<text x="20" y="30">暂无评测数据（首个 checkpoint step500 后自动出）</text>';return}
+ let x0=Math.min(...all.map(p=>p.x)),x1=Math.max(...all.map(p=>p.x));if(x1===x0)x1=x0+1;
+ const X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>T+(1-v)*(H-T-B);let s='';
+ for(let i=0;i<=4;i++){const yv=i/4,y=Y(yv);s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="4" y="${y+4}">${(yv*100).toFixed(0)}%</text>`}
+ for(let i=0;i<=4;i++){const xv=Math.round(x0+(x1-x0)*i/4);s+=`<text x="${X(xv)-12}" y="${H-8}">${xv}</text>`}
+ const rl=ref.rl||{},ba=ref.base||{};
+ const hl=(v,c,d,lb)=>v==null?'':`<line x1="${L}" y1="${Y(v)}" x2="${W-R}" y2="${Y(v)}" stroke="${c}" stroke-width="1" stroke-dasharray="${d}" opacity="0.55"/><text x="${W-R-95}" y="${Y(v)-3}" style="fill:${c}">${lb} ${(v*100).toFixed(0)}%</text>`;
+ s+=hl(ba.draw,'#16a34a','4 3','base Draw')+hl(rl.draw,'#16a34a','1 3','RL Draw')+hl(ba.edit,'#2563eb','4 3','base Edit')+hl(rl.edit,'#2563eb','1 3','RL Edit');
+ const ln=(pts,c)=>{if(!pts.length)return '';const p=pts.map((q,i)=>(i?'L':'M')+X(q.x).toFixed(1)+' '+Y(q.y).toFixed(1)).join('');let o=`<path d="${p}" fill="none" stroke="${c}" stroke-width="2.5"/>`;for(const q of pts)o+=`<circle cx="${X(q.x)}" cy="${Y(q.y)}" r="3" fill="${c}"/>`;return o};
+ s+=ln(D,'#16a34a')+ln(E,'#2563eb');
+ el.innerHTML=s;
+}
 function render(){
  if(!D)return;
  $('meta').textContent='主机 ppu7 · 最后采集：'+new Date(D.updated_at).toLocaleString()+(D.ssh_ok?'':'（探测失败，显示上次数据）');
@@ -102,6 +120,7 @@ function render(){
   const st=r.finished?['D','已完成']:(running&&r.active?['R','运行中']:['D','已停止']);
   return `<tr><td>${esc(r.name)}<br><span class="mut">${esc(r.model||'')} · ${esc(r.deepspeed||'')}</span></td><td class="st ${st[0]}">${st[1]}</td><td>${l.step!=null?l.step+(r.total_steps?'/'+r.total_steps:''):'–'}</td><td>${l.loss!=null?(+l.loss.toFixed(4)):'–'}</td><td>${l.token_acc!=null?(+l.token_acc.toFixed(4)):'–'}</td><td>${l.speed!=null?l.speed+' s/it':'–'}</td><td>${l.mem!=null?l.mem+' GiB':'–'}</td><td>${(r.checkpoints||[]).length?(r.checkpoints||[]).join(', '):'–'}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有训练运行（全量 SFT 待启动；smoke 验证运行会显示在这里）</td></tr>';
  const ev=D.eval_results||[];
+ evalChart('evalchart',ev,D.eval_reference||{});
  $('evaltb').innerHTML=ev.map(e=>{const d=e.draw||{},ed=e.edit||{};const pc=x=>x==null?'–':(x*100).toFixed(0)+'%';const cd=x=>x==null?'–':x.toExponential(2);const a=x=>x==null?'–':x.toFixed(3);
   return `<tr><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td><td class="mut">${e.ts?e.ts.slice(5,16).replace('T',' '):''}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有评测结果（首个 checkpoint 在 step500，约训练启动 1.6h 后自动评测）</td></tr>';
  $('svctb').innerHTML=Object.entries(svc).map(([p,s])=>`<tr><td>${p}</td><td>${esc(s.role)}</td><td class="st ${s.http===200?'R':'F'}">${s.http||'超时'}</td></tr>`).join('')}
