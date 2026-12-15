@@ -48,7 +48,7 @@ for p in Path("/proc").glob("[0-9]*/cmdline"):
         argv = [a.decode(errors="replace") for a in p.read_bytes().split(b"\0") if a]
         if not argv:
             continue
-        if any(a == "swift.cli.sft" or a.endswith("/swift/cli/sft.py") for a in argv):
+        if any(a in ("swift.cli.sft", "swift.cli.rlhf") or a.endswith(("/swift/cli/sft.py", "/swift/cli/rlhf.py")) for a in argv):
             pid = p.parent.name
             procs.append({"pid": int(pid), "start": os.stat("/proc/" + pid).st_mtime,
                           "cmd": " ".join(argv)[:160]})

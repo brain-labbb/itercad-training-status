@@ -45,9 +45,9 @@ svg .grid{stroke:var(--line);stroke-width:1}
 </div>
 <h2>训练运行</h2>
 <table><thead><tr><th>运行</th><th>状态</th><th>步数</th><th>最新 loss</th><th>token_acc</th><th>速度</th><th>显存</th><th>checkpoint</th></tr></thead><tbody id="tb"></tbody></table>
-<h2>持续评测（Draw100 / Edit50，每个 checkpoint 自动跑；虚线=base/RL 参考）</h2>
+<h2>持续评测（Draw100 / Edit50，每个 checkpoint 自动跑；虚线=base/RL 参考） <select id="evalphase"><option value="all">全部</option><option value="sft">SFT</option><option value="rl">RL</option></select></h2>
 <div class="chartbox"><svg id="evalchart" width="100%" height="240" viewBox="0 0 900 240" preserveAspectRatio="none"></svg></div>
-<table><thead><tr><th>step</th><th>Draw 成功率</th><th>Draw AUC-TR</th><th>Draw meanCD</th><th>Edit 成功率</th><th>Edit AUC-TR</th><th>Edit meanCD</th><th>时间</th></tr></thead><tbody id="evaltb"></tbody></table>
+<table><thead><tr><th>阶段</th><th>step</th><th>Draw 成功率</th><th>Draw AUC-TR</th><th>Draw meanCD</th><th>Edit 成功率</th><th>Edit AUC-TR</th><th>Edit meanCD</th><th>时间</th></tr></thead><tbody id="evaltb"></tbody></table>
 <h2>评测质量指标（连续，抗饱和）</h2>
 <div class="mut" style="margin:2px 0 6px">图例：<b style="color:#16a34a">绿=Draw</b> · <b style="color:#2563eb">蓝=Edit</b>；参考线 <b>长虚线=base</b> · <b>点线=RL</b>（右侧标注数值）</div>
 <div class="minis">
@@ -60,7 +60,7 @@ svg .grid{stroke:var(--line);stroke-width:1}
 <table><thead><tr><th>端口</th><th>服务</th><th>HTTP</th></tr></thead><tbody id="svctb"></tbody></table>
 <p class="mut">每 10 分钟通过 SSH 在 ppu7 只读探测一次（nvidia-smi / logging.jsonl / 服务健康检查），推送 GitHub Pages；网页每 60 秒自动刷新，数据比实际晚 0–10 分钟。loss 数据来自 ms-swift 的 logging.jsonl，逐 logging step 记录。</p>
 </main><script>
-let D=null,RUN=0;
+let D=null,RUN=0,EVAL_PHASE='all';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function load(){try{D=await (await fetch('data.json?'+Date.now())).json()}catch(e){}render()}
@@ -140,6 +140,7 @@ function render(){
  $('kdisk').className=D.disk_free_gb!=null&&D.disk_free_gb<30?'warn':'';
  $('bar').innerHTML=gpus.map(g=>{const busy=g.util>=10||g.mem>=2000;
   return `<i class="${busy?'busy':'idle'}" title="GPU${g.i}: util ${g.util}%, mem ${g.mem}/${g.total} MiB"><span>${g.i}</span><span>${g.util}%</span><span>${(g.mem/1024).toFixed(0)}G</span></i>`}).join('');
+ const eps=$('evalphase'); if(eps&&!eps._w){eps._w=1;eps.onchange=()=>{EVAL_PHASE=eps.value;render()}}
  const sel=$('runsel');
  if(sel.options.length!==runs.length){sel.innerHTML=runs.map((r,i)=>`<option value="${i}">${esc(r.name)}</option>`).join('');sel.onchange=()=>{RUN=+sel.value;render()}}
  if(runs.length){sel.style.display='';const pts=run.points||[];
@@ -151,14 +152,15 @@ function render(){
   const st=r.finished?['D','已完成']:(running&&r.active?['R','运行中']:['D','已停止']);
   return `<tr><td>${esc(r.name)}<br><span class="mut">${esc(r.model||'')} · ${esc(r.deepspeed||'')}</span></td><td class="st ${st[0]}">${st[1]}</td><td>${l.step!=null?l.step+(r.total_steps?'/'+r.total_steps:''):'–'}</td><td>${l.loss!=null?(+l.loss.toFixed(4)):'–'}</td><td>${l.token_acc!=null?(+l.token_acc.toFixed(4)):'–'}</td><td>${l.speed!=null?l.speed+' s/it':'–'}</td><td>${l.mem!=null?l.mem+' GiB':'–'}</td><td>${(r.checkpoints||[]).length?(r.checkpoints||[]).join(', '):'–'}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有训练运行（全量 SFT 待启动；smoke 验证运行会显示在这里）</td></tr>';
  const ev=D.eval_results||[];
- evalChart('evalchart',ev,D.eval_reference||{});
- metricChart('aucchart',ev,'auc_tr',D.eval_reference||{});
- metricChart('cdchart',ev,'mean_cd',D.eval_reference||{});
+ const evF=EVAL_PHASE==='all'?ev:ev.filter(e=>(e.phase||'sft')===EVAL_PHASE);
+ evalChart('evalchart',evF,D.eval_reference||{});
+ metricChart('aucchart',evF,'auc_tr',D.eval_reference||{});
+ metricChart('cdchart',evF,'mean_cd',D.eval_reference||{});
  const full=ev.filter(e=>e.full);
  $('fulltb').innerHTML=full.map(e=>{const d=e.full.draw||{},ed=e.full.edit||{};const pc=x=>x==null?'–':(x*100).toFixed(0)+'%';const cd=x=>x==null?'–':x.toExponential(2);const a=x=>x==null?'–':x.toFixed(3);
   return `<tr><td>${e.full_epoch}</td><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有全量评测（epoch 1 末约 step1729 自动触发）</td></tr>';
  $('evaltb').innerHTML=ev.map(e=>{const d=e.draw||{},ed=e.edit||{};const pc=x=>x==null?'–':(x*100).toFixed(0)+'%';const cd=x=>x==null?'–':x.toExponential(2);const a=x=>x==null?'–':x.toFixed(3);
-  return `<tr><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td><td class="mut">${e.ts?e.ts.slice(5,16).replace('T',' '):''}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有评测结果（首个 checkpoint 在 step500，约训练启动 1.6h 后自动评测）</td></tr>';
+  return `<tr><td class="st ${e.phase==='rl'?'R':'D'}">${e.phase||'sft'}</td><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td><td class="mut">${e.ts?e.ts.slice(5,16).replace('T',' '):''}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有评测结果（首个 checkpoint 在 step500，约训练启动 1.6h 后自动评测）</td></tr>';
  $('svctb').innerHTML=Object.entries(svc).map(([p,s])=>`<tr><td>${p}</td><td>${esc(s.role)}</td><td class="st ${s.http===200?'R':'F'}">${s.http||'超时'}</td></tr>`).join('')}
 load();setInterval(load,60000);
 </script></body></html>
