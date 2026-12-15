@@ -48,7 +48,8 @@ svg .grid{stroke:var(--line);stroke-width:1}
 <h2>持续评测（Draw100 / Edit50，每个 checkpoint 自动跑；虚线=base/RL 参考）</h2>
 <div class="chartbox"><svg id="evalchart" width="100%" height="240" viewBox="0 0 900 240" preserveAspectRatio="none"></svg></div>
 <table><thead><tr><th>step</th><th>Draw 成功率</th><th>Draw AUC-TR</th><th>Draw meanCD</th><th>Edit 成功率</th><th>Edit AUC-TR</th><th>Edit meanCD</th><th>时间</th></tr></thead><tbody id="evaltb"></tbody></table>
-<h2>评测质量指标（连续，抗饱和；绿=Draw 蓝=Edit，虚线=base/RL）</h2>
+<h2>评测质量指标（连续，抗饱和）</h2>
+<div class="mut" style="margin:2px 0 6px">图例：<b style="color:#16a34a">绿=Draw</b> · <b style="color:#2563eb">蓝=Edit</b>；参考线 <b>长虚线=base</b> · <b>点线=RL</b>（右侧标注数值）</div>
 <div class="minis">
 <div class="chartbox"><div class="mut">AUC-TR（越高越好）</div><svg id="aucchart" width="100%" height="170" viewBox="0 0 440 170" preserveAspectRatio="none"></svg></div>
 <div class="chartbox"><div class="mut">meanCD（越低越好）</div><svg id="cdchart" width="100%" height="170" viewBox="0 0 440 170" preserveAspectRatio="none"></svg></div>
@@ -90,8 +91,15 @@ function metricChart(svg,ev,metric,ref){
  let y0=Math.min(...all),y1=Math.max(...all);const pad=(y1-y0)*0.1||0.01;y0-=pad;y1+=pad;
  const X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);let s='';
  for(let i=0;i<=3;i++){const yv=y0+(y1-y0)*i/3,y=Y(yv);s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="2" y="${y+4}">${metric==='mean_cd'?yv.toExponential(1):yv.toFixed(2)}</text>`}
- const hl=(v,c,d)=>v==null?'':`<line x1="${L}" y1="${Y(v)}" x2="${W-R}" y2="${Y(v)}" stroke="${c}" stroke-width="1" stroke-dasharray="${d}" opacity="0.5"/>`;
- s+=hl(((ref.base||{}).draw||{})[metric],'#16a34a','4 3')+hl(((ref.rl||{}).draw||{})[metric],'#16a34a','1 3')+hl(((ref.base||{}).edit||{})[metric],'#2563eb','4 3')+hl(((ref.rl||{}).edit||{})[metric],'#2563eb','1 3');
+ const refs=[
+  {v:((ref.base||{}).draw||{})[metric],c:'#16a34a',d:'4 3',t:'base Draw',dy:-4},
+  {v:((ref.rl||{}).draw||{})[metric],c:'#16a34a',d:'1 3',t:'RL Draw',dy:-4},
+  {v:((ref.base||{}).edit||{})[metric],c:'#2563eb',d:'4 3',t:'base Edit',dy:12},
+  {v:((ref.rl||{}).edit||{})[metric],c:'#2563eb',d:'1 3',t:'RL Edit',dy:12}];
+ for(const r of refs){if(r.v==null)continue;const y=Y(r.v);
+  s+=`<line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}" stroke="${r.c}" stroke-width="1" stroke-dasharray="${r.d}" opacity="0.6"/>`;
+  const lv=metric==='mean_cd'?r.v.toExponential(1):r.v.toFixed(2);
+  s+=`<text x="${W-R-84}" y="${y+r.dy}" style="fill:${r.c};font-size:10px">${r.t} ${lv}</text>`;}
  const ln=(pts,c)=>{if(!pts.length)return '';const p=pts.map((q,i)=>(i?'L':'M')+X(q.x).toFixed(1)+' '+Y(q.y).toFixed(1)).join('');let o=`<path d="${p}" fill="none" stroke="${c}" stroke-width="2"/>`;for(const q of pts)o+=`<circle cx="${X(q.x)}" cy="${Y(q.y)}" r="2.5" fill="${c}"/>`;return o};
  s+=ln(D,'#16a34a')+ln(E,'#2563eb');el.innerHTML=s;
 }
@@ -106,8 +114,8 @@ function evalChart(svg,ev,ref){
  for(let i=0;i<=4;i++){const yv=i/4,y=Y(yv);s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="4" y="${y+4}">${(yv*100).toFixed(0)}%</text>`}
  for(let i=0;i<=4;i++){const xv=Math.round(x0+(x1-x0)*i/4);s+=`<text x="${X(xv)-12}" y="${H-8}">${xv}</text>`}
  const rl=ref.rl||{},ba=ref.base||{};
- const hl=(v,c,d,lb)=>v==null?'':`<line x1="${L}" y1="${Y(v)}" x2="${W-R}" y2="${Y(v)}" stroke="${c}" stroke-width="1" stroke-dasharray="${d}" opacity="0.55"/><text x="${W-R-95}" y="${Y(v)-3}" style="fill:${c}">${lb} ${(v*100).toFixed(0)}%</text>`;
- s+=hl((ba.draw||{}).success_rate,'#16a34a','4 3','base Draw')+hl((rl.draw||{}).success_rate,'#16a34a','1 3','RL Draw')+hl((ba.edit||{}).success_rate,'#2563eb','4 3','base Edit')+hl((rl.edit||{}).success_rate,'#2563eb','1 3','RL Edit');
+ const hl=(v,c,d,lb,dy)=>v==null?'':`<line x1="${L}" y1="${Y(v)}" x2="${W-R}" y2="${Y(v)}" stroke="${c}" stroke-width="1" stroke-dasharray="${d}" opacity="0.55"/><text x="${W-R-95}" y="${Y(v)+dy}" style="fill:${c}">${lb} ${(v*100).toFixed(0)}%</text>`;
+ s+=hl((ba.draw||{}).success_rate,'#16a34a','4 3','base Draw',-4)+hl((rl.draw||{}).success_rate,'#16a34a','1 3','RL Draw',-4)+hl((ba.edit||{}).success_rate,'#2563eb','4 3','base Edit',12)+hl((rl.edit||{}).success_rate,'#2563eb','1 3','RL Edit',12);
  const ln=(pts,c)=>{if(!pts.length)return '';const p=pts.map((q,i)=>(i?'L':'M')+X(q.x).toFixed(1)+' '+Y(q.y).toFixed(1)).join('');let o=`<path d="${p}" fill="none" stroke="${c}" stroke-width="2.5"/>`;for(const q of pts)o+=`<circle cx="${X(q.x)}" cy="${Y(q.y)}" r="3" fill="${c}"/>`;return o};
  s+=ln(D,'#16a34a')+ln(E,'#2563eb');
  el.innerHTML=s;
