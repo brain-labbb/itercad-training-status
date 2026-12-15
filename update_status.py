@@ -122,6 +122,15 @@ for root, pat in (("/workspace/lyb_ppu/sft_probe", "out*/**/logging.jsonl"),
                      "total_steps": total, "finished": finished, "model": model,
                      "deepspeed": ds, "started": started, "checkpoints": cps})
 out["runs"] = runs
+
+# continuous eval results (eval_watch watcher)
+ev = []
+try:
+    for line in Path("/workspace/lyb_ppu/eval_watch/results.jsonl").read_text().splitlines():
+        try: ev.append(json.loads(line))
+        except Exception: pass
+except Exception: pass
+out["eval_results"] = ev
 if runs and procs:
     newest = max(runs, key=lambda r: r.get("started") or 0)
     newest["active"] = True

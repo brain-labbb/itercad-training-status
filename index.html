@@ -45,6 +45,8 @@ svg .grid{stroke:var(--line);stroke-width:1}
 </div>
 <h2>训练运行</h2>
 <table><thead><tr><th>运行</th><th>状态</th><th>步数</th><th>最新 loss</th><th>token_acc</th><th>速度</th><th>显存</th><th>checkpoint</th></tr></thead><tbody id="tb"></tbody></table>
+<h2>持续评测（Draw20 / Edit10，每个 checkpoint 自动跑）</h2>
+<table><thead><tr><th>step</th><th>Draw 成功率</th><th>Draw AUC-TR</th><th>Draw meanCD</th><th>Edit 成功率</th><th>Edit AUC-TR</th><th>Edit meanCD</th><th>时间</th></tr></thead><tbody id="evaltb"></tbody></table>
 <h2>推理 / 监控服务</h2>
 <table><thead><tr><th>端口</th><th>服务</th><th>HTTP</th></tr></thead><tbody id="svctb"></tbody></table>
 <p class="mut">每 10 分钟通过 SSH 在 ppu7 只读探测一次（nvidia-smi / logging.jsonl / 服务健康检查），推送 GitHub Pages；网页每 60 秒自动刷新，数据比实际晚 0–10 分钟。loss 数据来自 ms-swift 的 logging.jsonl，逐 logging step 记录。</p>
@@ -99,6 +101,9 @@ function render(){
  $('tb').innerHTML=runs.map(r=>{const l=r.latest||{};
   const st=r.finished?['D','已完成']:(running&&r.active?['R','运行中']:['D','已停止']);
   return `<tr><td>${esc(r.name)}<br><span class="mut">${esc(r.model||'')} · ${esc(r.deepspeed||'')}</span></td><td class="st ${st[0]}">${st[1]}</td><td>${l.step!=null?l.step+(r.total_steps?'/'+r.total_steps:''):'–'}</td><td>${l.loss!=null?(+l.loss.toFixed(4)):'–'}</td><td>${l.token_acc!=null?(+l.token_acc.toFixed(4)):'–'}</td><td>${l.speed!=null?l.speed+' s/it':'–'}</td><td>${l.mem!=null?l.mem+' GiB':'–'}</td><td>${(r.checkpoints||[]).length?(r.checkpoints||[]).join(', '):'–'}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有训练运行（全量 SFT 待启动；smoke 验证运行会显示在这里）</td></tr>';
+ const ev=D.eval_results||[];
+ $('evaltb').innerHTML=ev.map(e=>{const d=e.draw||{},ed=e.edit||{};const pc=x=>x==null?'–':(x*100).toFixed(0)+'%';const cd=x=>x==null?'–':x.toExponential(2);const a=x=>x==null?'–':x.toFixed(3);
+  return `<tr><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td><td class="mut">${e.ts?e.ts.slice(5,16).replace('T',' '):''}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有评测结果（首个 checkpoint 在 step500，约训练启动 1.6h 后自动评测）</td></tr>';
  $('svctb').innerHTML=Object.entries(svc).map(([p,s])=>`<tr><td>${p}</td><td>${esc(s.role)}</td><td class="st ${s.http===200?'R':'F'}">${s.http||'超时'}</td></tr>`).join('')}
 load();setInterval(load,60000);
 </script></body></html>
