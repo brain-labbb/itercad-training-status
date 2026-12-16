@@ -59,6 +59,7 @@ out["training_running"] = bool(procs)
 
 runs = []
 for root, pat in (("/workspace/lyb_ppu/sft_probe", "out*/**/logging.jsonl"),
+                  ("/workspace/lyb_ppu/rl_probe", "out*/**/logging.jsonl"),
                   ("/mnt/data/lyb/output", "**/logging.jsonl")):
     rp = Path(root)
     if not rp.exists():
