@@ -147,6 +147,7 @@ function render(){
  const svcOk=['8000','8001'].filter(p=>svc[p]&&svc[p].http===200).length;
  const running=!!D.training_running;
  const sftRuns=runs.filter(r=>(r.phase||'sft')==='sft'),rlRuns=runs.filter(r=>r.phase==='rl');
+ if(!window._runInit){window._runInit=1;const ai=sftRuns.findIndex(r=>r.active);RUN=ai>=0?ai:Math.max(0,sftRuns.length-1);const ri=rlRuns.findIndex(r=>r.active);RUN_RL=ri>=0?ri:Math.max(0,rlRuns.length-1);}
  const run=PHASE_TAB==='rl'?(rlRuns[RUN_RL]||rlRuns[0]):(sftRuns[RUN]||sftRuns[0]);
  $('kstate').textContent=running?'运行中':(runs.length?'未运行':'未启动');$('kstate').className=running?'ok':(D.ssh_ok?'':'bad');
  $('klosslabel').textContent=PHASE_TAB==='rl'?'最新 reward':'最新 loss';

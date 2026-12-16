@@ -130,7 +130,7 @@ for root, pat in (("/workspace/lyb_ppu/sft_probe", "out*/**/logging.jsonl"),
         runs.append({"name": name, "path": str(rd), "points": pts, "latest": pts[-1],
                      "total_steps": total, "finished": finished, "model": model,
                      "deepspeed": ds, "started": started, "checkpoints": cps,
-                     "phase": "rl" if "rl_probe" in str(rd) else "sft"})
+                     "phase": "rl" if ("rl_probe" in str(rd) or "IterCAD-RL" in str(rd)) else "sft"})
 out["runs"] = runs
 
 # continuous eval results (eval_watch watcher)
