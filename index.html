@@ -20,6 +20,9 @@ th,td{text-align:left;padding:9px 8px;border-bottom:1px solid var(--line);vertic
 .minis{display:flex;gap:10px;flex-wrap:wrap}.minis .chartbox{flex:1;min-width:280px}
 select{background:var(--bg);color:var(--fg);border:1px solid var(--line);border-radius:6px;padding:4px 8px;font-size:13px}
 .banner{background:var(--bad);color:#fff;border-radius:8px;padding:10px 14px;margin:14px 0;font-size:14px;display:none}
+.tabs{display:flex;gap:8px;margin:18px 0 6px}
+.tab{background:var(--free);color:var(--fg);border:1px solid var(--line);border-radius:8px;padding:8px 22px;font-size:15px;font-weight:600;cursor:pointer}
+.tab.active{background:var(--run);color:#fff;border-color:var(--run)}
 svg text{fill:var(--mut);font-size:11px;font-family:system-ui}
 svg .grid{stroke:var(--line);stroke-width:1}
 </style></head><body><main>
@@ -28,7 +31,7 @@ svg .grid{stroke:var(--line);stroke-width:1}
 <div class="banner" id="banner"></div>
 <div class="kpis">
 <div class="kpi"><span class="mut">训练状态</span><b id="kstate">–</b></div>
-<div class="kpi"><span class="mut">最新 loss</span><b id="kloss">–</b></div>
+<div class="kpi"><span class="mut" id="klosslabel">最新 loss</span><b id="kloss">–</b></div>
 <div class="kpi"><span class="mut">训练步数</span><b id="kstep">–</b></div>
 <div class="kpi"><span class="mut">空闲 GPU</span><b id="kfree">–</b></div>
 <div class="kpi"><span class="mut">推理服务</span><b id="ksvc">–</b></div>
@@ -37,14 +40,26 @@ svg .grid{stroke:var(--line);stroke-width:1}
 <h2>ppu7 · 16 卡实测（利用率 / 显存）</h2>
 <div class="bar" id="bar"></div>
 <div class="legend mut"><span><i class="busy"></i>在用</span><span><i class="idle"></i>空闲</span><span>GPU0 = 8000/8001 双 vLLM 推理；训练用卡见运行表</span></div>
-<h2>Loss 曲线 <select id="runsel"></select></h2>
+<div class="tabs"><button class="tab active" id="tab_sft">SFT</button><button class="tab" id="tab_rl">RL</button></div>
+<div id="sft_train">
+<h2>SFT Loss 曲线 <select id="runsel"></select></h2>
 <div class="chartbox"><svg id="losschart" width="100%" height="260" viewBox="0 0 900 260" preserveAspectRatio="none"></svg></div>
 <div class="minis">
 <div class="chartbox"><div class="mut">grad_norm</div><svg id="gradchart" width="100%" height="160" viewBox="0 0 440 160" preserveAspectRatio="none"></svg></div>
 <div class="chartbox"><div class="mut">token_acc</div><svg id="accchart" width="100%" height="160" viewBox="0 0 440 160" preserveAspectRatio="none"></svg></div>
 </div>
+</div>
+<div id="rl_train" style="display:none">
+<h2>RL 训练曲线 <select id="runsel_rl"></select></h2>
+<div class="chartbox"><div class="mut">reward 总奖励（越高越好）</div><svg id="rewardchart" width="100%" height="240" viewBox="0 0 900 240" preserveAspectRatio="none"></svg></div>
+<div class="chartbox"><div class="mut">奖励分量（chamfer/format/progress/cd_value/invalid）</div><svg id="rcompchart" width="100%" height="220" viewBox="0 0 900 220" preserveAspectRatio="none"></svg></div>
+<div class="minis">
+<div class="chartbox"><div class="mut">num_turns / GVPM mask</div><svg id="turnschart" width="100%" height="160" viewBox="0 0 440 160" preserveAspectRatio="none"></svg></div>
+<div class="chartbox"><div class="mut">loss（GRPO，辅助）</div><svg id="rllosschart" width="100%" height="160" viewBox="0 0 440 160" preserveAspectRatio="none"></svg></div>
+</div>
+</div>
 <h2>训练运行</h2>
-<table><thead><tr><th>运行</th><th>状态</th><th>步数</th><th>最新 loss</th><th>token_acc</th><th>速度</th><th>显存</th><th>checkpoint</th></tr></thead><tbody id="tb"></tbody></table>
+<table><thead><tr><th>运行</th><th>阶段</th><th>状态</th><th>步数</th><th>最新 loss</th><th>reward</th><th>速度</th><th>显存</th><th>checkpoint</th></tr></thead><tbody id="tb"></tbody></table>
 <h2>持续评测（Draw100 / Edit50，每个 checkpoint 自动跑；虚线=base/RL 参考） <select id="evalphase"><option value="all">全部</option><option value="sft">SFT</option><option value="rl">RL</option></select></h2>
 <div class="chartbox"><svg id="evalchart" width="100%" height="240" viewBox="0 0 900 240" preserveAspectRatio="none"></svg></div>
 <table><thead><tr><th>阶段</th><th>step</th><th>Draw 成功率</th><th>Draw AUC-TR</th><th>Draw meanCD</th><th>Edit 成功率</th><th>Edit AUC-TR</th><th>Edit meanCD</th><th>时间</th></tr></thead><tbody id="evaltb"></tbody></table>
@@ -58,9 +73,9 @@ svg .grid{stroke:var(--line);stroke-width:1}
 <table><thead><tr><th>epoch</th><th>step</th><th>Draw 成功率</th><th>Draw AUC-TR</th><th>Draw meanCD</th><th>Edit 成功率</th><th>Edit AUC-TR</th><th>Edit meanCD</th></tr></thead><tbody id="fulltb"></tbody></table>
 <h2>推理 / 监控服务</h2>
 <table><thead><tr><th>端口</th><th>服务</th><th>HTTP</th></tr></thead><tbody id="svctb"></tbody></table>
-<p class="mut">每 10 分钟通过 SSH 在 ppu7 只读探测一次（nvidia-smi / logging.jsonl / 服务健康检查），推送 GitHub Pages；网页每 60 秒自动刷新，数据比实际晚 0–10 分钟。loss 数据来自 ms-swift 的 logging.jsonl，逐 logging step 记录。</p>
+<p class="mut">每 10 分钟通过 SSH 在 ppu7 只读探测一次（nvidia-smi / logging.jsonl / 服务健康检查），推送 GitHub Pages；网页每 60 秒自动刷新，数据比实际晚 0–10 分钟。loss/reward 数据来自 ms-swift 的 logging.jsonl。</p>
 </main><script>
-let D=null,RUN=0,EVAL_PHASE='all';
+let D=null,RUN=0,RUN_RL=0,EVAL_PHASE='all',PHASE_TAB='sft';
 const $=id=>document.getElementById(id);
 const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
 async function load(){try{D=await (await fetch('data.json?'+Date.now())).json()}catch(e){}render()}
@@ -73,42 +88,31 @@ function chart(svg,pts,key,color,W,H){
  const X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);
  let s='';
  for(let i=0;i<=4;i++){const yv=y0+(y1-y0)*i/4,y=Y(yv);
-  s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="4" y="${y+4}">${yv<0.01||yv>=1000?yv.toExponential(1):(+yv.toFixed(4))}</text>`}
+  s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="4" y="${y+4}">${yv<0.01&&yv>0||yv>=1000?yv.toExponential(1):(+yv.toFixed(4))}</text>`}
  for(let i=0;i<=4;i++){const xv=Math.round(x0+(x1-x0)*i/4);s+=`<text x="${X(xv)-10}" y="${H-8}">${xv}</text>`}
  const path=P.map((p,i)=>(i?'L':'M')+X(p.step).toFixed(1)+' '+Y(p[key]).toFixed(1)).join('');
  s+=`<path d="${path}" fill="none" stroke="${color}" stroke-width="2"/>`;
  if(P.length<=60)for(const p of P)s+=`<circle cx="${X(p.step)}" cy="${Y(p[key])}" r="2.5" fill="${color}"/>`;
  const lp=P[P.length-1];s+=`<text x="${Math.min(X(lp.step)+6,W-70)}" y="${Y(lp[key])-6}" style="fill:${color};font-weight:600">${(+lp[key].toFixed(4))}</text>`;
  el.innerHTML=s}
-function metricChart(svg,ev,metric,ref){
- const el=$(svg);const W=440,H=170,L=52,R=12,T=14,B=24;
- const D=ev.filter(e=>e.draw&&e.draw[metric]!=null).map(e=>({x:e.step,y:e.draw[metric]}));
- const E=ev.filter(e=>e.edit&&e.edit[metric]!=null).map(e=>({x:e.step,y:e.edit[metric]}));
- const rv=[];['base','rl'].forEach(k=>{['draw','edit'].forEach(tt=>{const v=(ref[k]||{})[tt];if(v&&v[metric]!=null)rv.push(v[metric])})});
- if(!D.length&&!E.length){el.innerHTML='<text x="16" y="28">暂无数据</text>';return}
- const all=[...D.map(p=>p.y),...E.map(p=>p.y),...rv];
- let x0=Math.min(...[...D,...E].map(p=>p.x)),x1=Math.max(...[...D,...E].map(p=>p.x));if(x1===x0)x1=x0+1;
- let y0=Math.min(...all),y1=Math.max(...all);const pad=(y1-y0)*0.1||0.01;y0-=pad;y1+=pad;
+function multiChart(svg,series,W,H){
+ const el=$(svg);const L=52,R=14,T=18,B=26;const all=series.flatMap(se=>se.pts);
+ if(!all.length){el.innerHTML='<text x="20" y="30">暂无数据</text>';return}
+ let x0=Math.min(...all.map(p=>p.x)),x1=Math.max(...all.map(p=>p.x));if(x1===x0)x1=x0+1;
+ let y0=Math.min(...all.map(p=>p.y)),y1=Math.max(...all.map(p=>p.y));const pad=(y1-y0)*0.08||0.05;y0-=pad;y1+=pad;
  const X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);let s='';
- for(let i=0;i<=3;i++){const yv=y0+(y1-y0)*i/3,y=Y(yv);s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="2" y="${y+4}">${metric==='mean_cd'?yv.toExponential(1):yv.toFixed(2)}</text>`}
- const refs=[
-  {v:((ref.base||{}).draw||{})[metric],c:'#16a34a',d:'4 3',t:'base Draw',dy:-4},
-  {v:((ref.rl||{}).draw||{})[metric],c:'#16a34a',d:'1 3',t:'RL Draw',dy:-4},
-  {v:((ref.base||{}).edit||{})[metric],c:'#2563eb',d:'4 3',t:'base Edit',dy:12},
-  {v:((ref.rl||{}).edit||{})[metric],c:'#2563eb',d:'1 3',t:'RL Edit',dy:12}];
- for(const r of refs){if(r.v==null)continue;const y=Y(r.v);
-  s+=`<line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}" stroke="${r.c}" stroke-width="1" stroke-dasharray="${r.d}" opacity="0.6"/>`;
-  const lv=metric==='mean_cd'?r.v.toExponential(1):r.v.toFixed(2);
-  s+=`<text x="${W-R-84}" y="${y+r.dy}" style="fill:${r.c};font-size:10px">${r.t} ${lv}</text>`;}
- const ln=(pts,c)=>{if(!pts.length)return '';const p=pts.map((q,i)=>(i?'L':'M')+X(q.x).toFixed(1)+' '+Y(q.y).toFixed(1)).join('');let o=`<path d="${p}" fill="none" stroke="${c}" stroke-width="2"/>`;for(const q of pts)o+=`<circle cx="${X(q.x)}" cy="${Y(q.y)}" r="2.5" fill="${c}"/>`;return o};
- s+=ln(D,'#16a34a')+ln(E,'#2563eb');el.innerHTML=s;
-}
+ for(let i=0;i<=4;i++){const yv=y0+(y1-y0)*i/4,y=Y(yv);s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="4" y="${y+4}">${(+yv.toFixed(3))}</text>`}
+ for(let i=0;i<=4;i++){const xv=Math.round(x0+(x1-x0)*i/4);s+=`<text x="${X(xv)-10}" y="${H-8}">${xv}</text>`}
+ series.forEach((se,si)=>{if(!se.pts.length)return;const p=se.pts.map((q,i)=>(i?'L':'M')+X(q.x).toFixed(1)+' '+Y(q.y).toFixed(1)).join('');
+  s+=`<path d="${p}" fill="none" stroke="${se.color}" stroke-width="2"/>`;
+  s+=`<text x="${L+si*100}" y="${T-6}" style="fill:${se.color};font-size:10px">━ ${se.label}</text>`});
+ el.innerHTML=s}
 function evalChart(svg,ev,ref){
  const el=$(svg);const W=900,H=240,L=46,R=14,T=16,B=26;
- const D=ev.filter(e=>e.draw&&e.draw.success_rate!=null).map(e=>({x:e.step,y:e.draw.success_rate}));
+ const Dr=ev.filter(e=>e.draw&&e.draw.success_rate!=null).map(e=>({x:e.step,y:e.draw.success_rate}));
  const E=ev.filter(e=>e.edit&&e.edit.success_rate!=null).map(e=>({x:e.step,y:e.edit.success_rate}));
- const all=[...D,...E];
- if(!all.length){el.innerHTML='<text x="20" y="30">暂无评测数据（首个 checkpoint step500 后自动出）</text>';return}
+ const all=[...Dr,...E];
+ if(!all.length){el.innerHTML='<text x="20" y="30">暂无评测数据（首个 checkpoint 后自动出）</text>';return}
  let x0=Math.min(...all.map(p=>p.x)),x1=Math.max(...all.map(p=>p.x));if(x1===x0)x1=x0+1;
  const X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>T+(1-v)*(H-T-B);let s='';
  for(let i=0;i<=4;i++){const yv=i/4,y=Y(yv);s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="4" y="${y+4}">${(yv*100).toFixed(0)}%</text>`}
@@ -117,50 +121,67 @@ function evalChart(svg,ev,ref){
  const hl=(v,c,d,lb,dy)=>v==null?'':`<line x1="${L}" y1="${Y(v)}" x2="${W-R}" y2="${Y(v)}" stroke="${c}" stroke-width="1" stroke-dasharray="${d}" opacity="0.55"/><text x="${W-R-95}" y="${Y(v)+dy}" style="fill:${c}">${lb} ${(v*100).toFixed(0)}%</text>`;
  s+=hl((ba.draw||{}).success_rate,'#16a34a','4 3','base Draw',-4)+hl((rl.draw||{}).success_rate,'#16a34a','1 3','RL Draw',-4)+hl((ba.edit||{}).success_rate,'#2563eb','4 3','base Edit',12)+hl((rl.edit||{}).success_rate,'#2563eb','1 3','RL Edit',12);
  const ln=(pts,c)=>{if(!pts.length)return '';const p=pts.map((q,i)=>(i?'L':'M')+X(q.x).toFixed(1)+' '+Y(q.y).toFixed(1)).join('');let o=`<path d="${p}" fill="none" stroke="${c}" stroke-width="2.5"/>`;for(const q of pts)o+=`<circle cx="${X(q.x)}" cy="${Y(q.y)}" r="3" fill="${c}"/>`;return o};
- s+=ln(D,'#16a34a')+ln(E,'#2563eb');
- el.innerHTML=s;
-}
+ s+=ln(Dr,'#16a34a')+ln(E,'#2563eb');el.innerHTML=s}
+function metricChart(svg,ev,metric,ref){
+ const el=$(svg);const W=440,H=170,L=52,R=12,T=14,B=24;
+ const Dr=ev.filter(e=>e.draw&&e.draw[metric]!=null).map(e=>({x:e.step,y:e.draw[metric]}));
+ const E=ev.filter(e=>e.edit&&e.edit[metric]!=null).map(e=>({x:e.step,y:e.edit[metric]}));
+ const rv=[];['base','rl'].forEach(k=>{['draw','edit'].forEach(tt=>{const v=(ref[k]||{})[tt];if(v&&v[metric]!=null)rv.push(v[metric])})});
+ if(!Dr.length&&!E.length){el.innerHTML='<text x="16" y="28">暂无数据</text>';return}
+ const all=[...Dr.map(p=>p.y),...E.map(p=>p.y),...rv];
+ let x0=Math.min(...[...Dr,...E].map(p=>p.x)),x1=Math.max(...[...Dr,...E].map(p=>p.x));if(x1===x0)x1=x0+1;
+ let y0=Math.min(...all),y1=Math.max(...all);const pad=(y1-y0)*0.1||0.01;y0-=pad;y1+=pad;
+ const X=v=>L+(v-x0)/(x1-x0)*(W-L-R),Y=v=>T+(1-(v-y0)/(y1-y0))*(H-T-B);let s='';
+ for(let i=0;i<=3;i++){const yv=y0+(y1-y0)*i/3,y=Y(yv);s+=`<line class="grid" x1="${L}" y1="${y}" x2="${W-R}" y2="${y}"/><text x="2" y="${y+4}">${metric==='mean_cd'?yv.toExponential(1):yv.toFixed(2)}</text>`}
+ const refs=[{v:((ref.base||{}).draw||{})[metric],c:'#16a34a',d:'4 3',t:'base Draw',dy:-4},{v:((ref.rl||{}).draw||{})[metric],c:'#16a34a',d:'1 3',t:'RL Draw',dy:-4},{v:((ref.base||{}).edit||{})[metric],c:'#2563eb',d:'4 3',t:'base Edit',dy:12},{v:((ref.rl||{}).edit||{})[metric],c:'#2563eb',d:'1 3',t:'RL Edit',dy:12}];
+ for(const r of refs){if(r.v==null)continue;const y=Y(r.v);s+=`<line x1="${L}" y1="${y}" x2="${W-R}" y2="${y}" stroke="${r.c}" stroke-width="1" stroke-dasharray="${r.d}" opacity="0.6"/>`;const lv=metric==='mean_cd'?r.v.toExponential(1):r.v.toFixed(2);s+=`<text x="${W-R-84}" y="${y+r.dy}" style="fill:${r.c};font-size:10px">${r.t} ${lv}</text>`}
+ const ln=(pts,c)=>{if(!pts.length)return '';const p=pts.map((q,i)=>(i?'L':'M')+X(q.x).toFixed(1)+' '+Y(q.y).toFixed(1)).join('');let o=`<path d="${p}" fill="none" stroke="${c}" stroke-width="2"/>`;for(const q of pts)o+=`<circle cx="${X(q.x)}" cy="${Y(q.y)}" r="2.5" fill="${c}"/>`;return o};
+ s+=ln(Dr,'#16a34a')+ln(E,'#2563eb');el.innerHTML=s}
+function setTab(t){PHASE_TAB=t;$('tab_sft').className='tab'+(t==='sft'?' active':'');$('tab_rl').className='tab'+(t==='rl'?' active':'');$('sft_train').style.display=t==='sft'?'':'none';$('rl_train').style.display=t==='rl'?'':'none';render()}
 function render(){
  if(!D)return;
  $('meta').textContent='主机 ppu7 · 最后采集：'+new Date(D.updated_at).toLocaleString()+(D.ssh_ok?'':'（探测失败，显示上次数据）');
- const b=$('banner');
- if(!D.ssh_ok){b.style.display='block';b.textContent='⚠ SSH 探测失败：'+(D.error||'未知')+' — 以下为最后一次成功采集的数据'}else b.style.display='none';
+ const b=$('banner');if(!D.ssh_ok){b.style.display='block';b.textContent='⚠ SSH 探测失败：'+(D.error||'未知')+' — 以下为最后一次成功采集的数据'}else b.style.display='none';
  const gpus=D.gpus||[],runs=D.runs||[],svc=D.services||{};
  const free=gpus.filter(g=>g.util<10&&g.mem<2000).length;
  const svcOk=['8000','8001'].filter(p=>svc[p]&&svc[p].http===200).length;
- const run=runs[RUN]||runs[0];
  const running=!!D.training_running;
- $('kstate').textContent=running?'运行中':(runs.length?'未运行':'未启动');
- $('kstate').className=running?'ok':(D.ssh_ok?'':'bad');
- $('kloss').textContent=run&&run.latest?run.latest.loss.toFixed(4):'–';
+ const sftRuns=runs.filter(r=>(r.phase||'sft')==='sft'),rlRuns=runs.filter(r=>r.phase==='rl');
+ const run=PHASE_TAB==='rl'?(rlRuns[RUN_RL]||rlRuns[0]):(sftRuns[RUN]||sftRuns[0]);
+ $('kstate').textContent=running?'运行中':(runs.length?'未运行':'未启动');$('kstate').className=running?'ok':(D.ssh_ok?'':'bad');
+ $('klosslabel').textContent=PHASE_TAB==='rl'?'最新 reward':'最新 loss';
+ $('kloss').textContent=run&&run.latest?(PHASE_TAB==='rl'?(run.latest.reward!=null?run.latest.reward.toFixed(3):'–'):(run.latest.loss!=null?run.latest.loss.toFixed(4):'–')):'–';
  $('kstep').textContent=run&&run.latest?(run.latest.step+(run.total_steps?'/'+run.total_steps:'')):'–';
  $('kfree').textContent=gpus.length?free+' / '+gpus.length:'–';
  $('ksvc').textContent=svcOk+' / 2';$('ksvc').className=svcOk===2?'ok':'bad';
- $('kdisk').textContent=D.disk_free_gb!=null?D.disk_free_gb+' GB':'–';
- $('kdisk').className=D.disk_free_gb!=null&&D.disk_free_gb<30?'warn':'';
- $('bar').innerHTML=gpus.map(g=>{const busy=g.util>=10||g.mem>=2000;
-  return `<i class="${busy?'busy':'idle'}" title="GPU${g.i}: util ${g.util}%, mem ${g.mem}/${g.total} MiB"><span>${g.i}</span><span>${g.util}%</span><span>${(g.mem/1024).toFixed(0)}G</span></i>`}).join('');
- const eps=$('evalphase'); if(eps&&!eps._w){eps._w=1;eps.onchange=()=>{EVAL_PHASE=eps.value;render()}}
- const sel=$('runsel');
- if(sel.options.length!==runs.length){sel.innerHTML=runs.map((r,i)=>`<option value="${i}">${esc(r.name)}</option>`).join('');sel.onchange=()=>{RUN=+sel.value;render()}}
- if(runs.length){sel.style.display='';const pts=run.points||[];
-  chart('losschart',pts,'loss','#16a34a',900,260);
-  chart('gradchart',pts,'grad_norm','#d97706',440,160);
-  chart('accchart',pts,'token_acc','#2563eb',440,160);
- }else{sel.style.display='none';chart('losschart',[],'loss','#16a34a',900,260);chart('gradchart',[],'grad_norm','#d97706',440,160);chart('accchart',[],'token_acc','#2563eb',440,160)}
- $('tb').innerHTML=runs.map(r=>{const l=r.latest||{};
-  const st=r.finished?['D','已完成']:(running&&r.active?['R','运行中']:['D','已停止']);
-  return `<tr><td>${esc(r.name)}<br><span class="mut">${esc(r.model||'')} · ${esc(r.deepspeed||'')}</span></td><td class="st ${st[0]}">${st[1]}</td><td>${l.step!=null?l.step+(r.total_steps?'/'+r.total_steps:''):'–'}</td><td>${l.loss!=null?(+l.loss.toFixed(4)):'–'}</td><td>${l.token_acc!=null?(+l.token_acc.toFixed(4)):'–'}</td><td>${l.speed!=null?l.speed+' s/it':'–'}</td><td>${l.mem!=null?l.mem+' GiB':'–'}</td><td>${(r.checkpoints||[]).length?(r.checkpoints||[]).join(', '):'–'}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有训练运行（全量 SFT 待启动；smoke 验证运行会显示在这里）</td></tr>';
- const ev=D.eval_results||[];
- const evF=EVAL_PHASE==='all'?ev:ev.filter(e=>(e.phase||'sft')===EVAL_PHASE);
- evalChart('evalchart',evF,D.eval_reference||{});
- metricChart('aucchart',evF,'auc_tr',D.eval_reference||{});
- metricChart('cdchart',evF,'mean_cd',D.eval_reference||{});
+ $('kdisk').textContent=D.disk_free_gb!=null?D.disk_free_gb+' GB':'–';$('kdisk').className=D.disk_free_gb!=null&&D.disk_free_gb<30?'warn':'';
+ $('bar').innerHTML=gpus.map(g=>{const busy=g.util>=10||g.mem>=2000;return `<i class="${busy?'busy':'idle'}" title="GPU${g.i}: util ${g.util}%, mem ${g.mem}/${g.total} MiB"><span>${g.i}</span><span>${g.util}%</span><span>${(g.mem/1024).toFixed(0)}G</span></i>`}).join('');
+ // SFT charts
+ const sel=$('runsel');if(sel.options.length!==sftRuns.length){sel.innerHTML=sftRuns.map((r,i)=>`<option value="${i}">${esc(r.name)}</option>`).join('');sel.onchange=()=>{RUN=+sel.value;render()}}
+ const sftRun=sftRuns[RUN]||sftRuns[0];
+ if(sftRun){const pts=sftRun.points||[];chart('losschart',pts,'loss','#16a34a',900,260);chart('gradchart',pts,'grad_norm','#d97706',440,160);chart('accchart',pts,'token_acc','#2563eb',440,160)}
+ else{chart('losschart',[],'loss','#16a34a',900,260);chart('gradchart',[],'grad_norm','#d97706',440,160);chart('accchart',[],'token_acc','#2563eb',440,160)}
+ // RL charts
+ const selr=$('runsel_rl');if(selr.options.length!==rlRuns.length){selr.innerHTML=rlRuns.map((r,i)=>`<option value="${i}">${esc(r.name)}</option>`).join('');selr.onchange=()=>{RUN_RL=+selr.value;render()}}
+ const rlRun=rlRuns[RUN_RL]||rlRuns[0];
+ if(rlRun){const pts=rlRun.points||[];
+  chart('rewardchart',pts,'reward','#16a34a',900,240);
+  const mk=(k,c,l)=>({pts:pts.filter(p=>p[k]!=null).map(p=>({x:p.step,y:p[k]})),color:c,label:l});
+  multiChart('rcompchart',[mk('r_chamfer','#16a34a','chamfer'),mk('r_format','#2563eb','format'),mk('r_progress','#d97706','progress'),mk('r_cdvalue','#9333ea','cd_value'),mk('r_invalid','#dc2626','invalid')],900,220);
+  multiChart('turnschart',[mk('num_turns','#2563eb','num_turns'),mk('gvpm_mask','#dc2626','gvpm_mask')],440,160);
+  chart('rllosschart',pts,'loss','#d97706',440,160);
+ }else{chart('rewardchart',[],'reward','#16a34a',900,240);multiChart('rcompchart',[],900,220);multiChart('turnschart',[],440,160);chart('rllosschart',[],'loss','#d97706',440,160)}
+ // runs table
+ $('tb').innerHTML=runs.map(r=>{const l=r.latest||{};const st=r.finished?['D','已完成']:(running&&r.active?['R','运行中']:['D','已停止']);
+  return `<tr><td>${esc(r.name)}<br><span class="mut">${esc(r.model||'')} · ${esc(r.deepspeed||'')}</span></td><td class="st ${r.phase==='rl'?'R':'D'}">${r.phase||'sft'}</td><td class="st ${st[0]}">${st[1]}</td><td>${l.step!=null?l.step+(r.total_steps?'/'+r.total_steps:''):'–'}</td><td>${l.loss!=null?(+l.loss.toFixed(4)):'–'}</td><td>${l.reward!=null?(+l.reward.toFixed(3)):'–'}</td><td>${l.speed!=null?l.speed+' s/it':'–'}</td><td>${l.mem!=null?l.mem+' GiB':'–'}</td><td>${(r.checkpoints||[]).length?(r.checkpoints||[]).join(', '):'–'}</td></tr>`}).join('')||'<tr><td colspan=9 class="mut">还没有训练运行</td></tr>';
+ // eval
+ const ev=D.eval_results||[];const evF=EVAL_PHASE==='all'?ev:ev.filter(e=>(e.phase||'sft')===EVAL_PHASE);
+ evalChart('evalchart',evF,D.eval_reference||{});metricChart('aucchart',evF,'auc_tr',D.eval_reference||{});metricChart('cdchart',evF,'mean_cd',D.eval_reference||{});
  const full=ev.filter(e=>e.full);
- $('fulltb').innerHTML=full.map(e=>{const d=e.full.draw||{},ed=e.full.edit||{};const pc=x=>x==null?'–':(x*100).toFixed(0)+'%';const cd=x=>x==null?'–':x.toExponential(2);const a=x=>x==null?'–':x.toFixed(3);
-  return `<tr><td>${e.full_epoch}</td><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有全量评测（epoch 1 末约 step1729 自动触发）</td></tr>';
- $('evaltb').innerHTML=ev.map(e=>{const d=e.draw||{},ed=e.edit||{};const pc=x=>x==null?'–':(x*100).toFixed(0)+'%';const cd=x=>x==null?'–':x.toExponential(2);const a=x=>x==null?'–':x.toFixed(3);
-  return `<tr><td class="st ${e.phase==='rl'?'R':'D'}">${e.phase||'sft'}</td><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td><td class="mut">${e.ts?e.ts.slice(5,16).replace('T',' '):''}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有评测结果（首个 checkpoint 在 step500，约训练启动 1.6h 后自动评测）</td></tr>';
+ $('fulltb').innerHTML=full.map(e=>{const d=e.full.draw||{},ed=e.full.edit||{};const pc=x=>x==null?'–':(x*100).toFixed(0)+'%';const cd=x=>x==null?'–':x.toExponential(2);const a=x=>x==null?'–':x.toFixed(3);return `<tr><td>${e.full_epoch}</td><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td></tr>`}).join('')||'<tr><td colspan=8 class="mut">还没有全量评测（epoch 末自动触发）</td></tr>';
+ $('evaltb').innerHTML=ev.map(e=>{const d=e.draw||{},ed=e.edit||{};const pc=x=>x==null?'–':(x*100).toFixed(0)+'%';const cd=x=>x==null?'–':x.toExponential(2);const a=x=>x==null?'–':x.toFixed(3);return `<tr><td class="st ${e.phase==='rl'?'R':'D'}">${e.phase||'sft'}</td><td>${e.step}</td><td>${pc(d.success_rate)}</td><td>${a(d.auc_tr)}</td><td>${cd(d.mean_cd)}</td><td>${pc(ed.success_rate)}</td><td>${a(ed.auc_tr)}</td><td>${cd(ed.mean_cd)}</td><td class="mut">${e.ts?e.ts.slice(5,16).replace('T',' '):''}</td></tr>`}).join('')||'<tr><td colspan=9 class="mut">还没有评测结果</td></tr>';
  $('svctb').innerHTML=Object.entries(svc).map(([p,s])=>`<tr><td>${p}</td><td>${esc(s.role)}</td><td class="st ${s.http===200?'R':'F'}">${s.http||'超时'}</td></tr>`).join('')}
+$('tab_sft').onclick=()=>setTab('sft');$('tab_rl').onclick=()=>setTab('rl');
+const eps=$('evalphase');if(eps&&!eps._w){eps._w=1;eps.onchange=()=>{EVAL_PHASE=eps.value;render()}}
 load();setInterval(load,60000);
 </script></body></html>

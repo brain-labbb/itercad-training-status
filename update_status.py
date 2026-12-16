@@ -93,7 +93,15 @@ for root, pat in (("/workspace/lyb_ppu/sft_probe", "out*/**/logging.jsonl"),
                 pts.append({"step": step, "loss": num("loss"), "grad_norm": num("grad_norm"),
                             "token_acc": num("token_acc"), "lr": num("learning_rate"),
                             "epoch": num("epoch"), "mem": num("memory(GiB)"),
-                            "speed": num("train_speed(s/it)")})
+                            "speed": num("train_speed(s/it)"),
+                            "reward": num("reward"), "reward_std": num("reward_std"),
+                            "num_turns": num("num_turns"), "gvpm_mask": num("gvpm/mask_ratio"),
+                            "r_chamfer": num("rewards/CADChamferReward/mean"),
+                            "r_format": num("rewards/CADFormatReward/mean"),
+                            "r_progress": num("rewards/CADProgressReward/mean"),
+                            "r_cdvalue": num("rewards/CADCDValueReward/mean"),
+                            "r_invalid": num("rewards/CADInvalidReward/mean"),
+                            "comp_len": num("completions/mean_length")})
         except Exception:
             continue
         if not pts:
@@ -121,7 +129,8 @@ for root, pat in (("/workspace/lyb_ppu/sft_probe", "out*/**/logging.jsonl"),
         name = str(rd.relative_to(rp))
         runs.append({"name": name, "path": str(rd), "points": pts, "latest": pts[-1],
                      "total_steps": total, "finished": finished, "model": model,
-                     "deepspeed": ds, "started": started, "checkpoints": cps})
+                     "deepspeed": ds, "started": started, "checkpoints": cps,
+                     "phase": "rl" if "rl_probe" in str(rd) else "sft"})
 out["runs"] = runs
 
 # continuous eval results (eval_watch watcher)
