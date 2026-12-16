@@ -58,7 +58,7 @@ svg .grid{stroke:var(--line);stroke-width:1}
 <div class="chartbox"><div class="mut">loss（GRPO，辅助）</div><svg id="rllosschart" width="100%" height="160" viewBox="0 0 440 160" preserveAspectRatio="none"></svg></div>
 </div>
 </div>
-<h2>训练运行</h2>
+<h2 id="tbtitle">训练运行</h2>
 <table><thead><tr><th>运行</th><th>阶段</th><th>状态</th><th>步数</th><th>最新 loss</th><th>reward</th><th>速度</th><th>显存</th><th>checkpoint</th></tr></thead><tbody id="tb"></tbody></table>
 <h2>持续评测（Draw100 / Edit50，每个 checkpoint 自动跑；虚线=base/RL 参考） <select id="evalphase"><option value="all">全部</option><option value="sft">SFT</option><option value="rl">RL</option></select></h2>
 <div class="chartbox"><svg id="evalchart" width="100%" height="240" viewBox="0 0 900 240" preserveAspectRatio="none"></svg></div>
@@ -173,7 +173,9 @@ function render(){
   chart('rllosschart',pts,'loss','#d97706',440,160);
  }else{chart('rewardchart',[],'reward','#16a34a',900,240);multiChart('rcompchart',[],900,220);multiChart('turnschart',[],440,160);chart('rllosschart',[],'loss','#d97706',440,160)}
  // runs table
- $('tb').innerHTML=runs.map(r=>{const l=r.latest||{};const st=r.finished?['D','已完成']:(running&&r.active?['R','运行中']:['D','已停止']);
+ $('tbtitle').textContent='训练运行（'+(PHASE_TAB==='rl'?'RL':'SFT')+'）';
+ const tbRuns=runs.filter(r=>(r.phase||'sft')===PHASE_TAB);
+ $('tb').innerHTML=tbRuns.map(r=>{const l=r.latest||{};const st=r.finished?['D','已完成']:(running&&r.active?['R','运行中']:['D','已停止']);
   return `<tr><td>${esc(r.name)}<br><span class="mut">${esc(r.model||'')} · ${esc(r.deepspeed||'')}</span></td><td class="st ${r.phase==='rl'?'R':'D'}">${r.phase||'sft'}</td><td class="st ${st[0]}">${st[1]}</td><td>${l.step!=null?l.step+(r.total_steps?'/'+r.total_steps:''):'–'}</td><td>${l.loss!=null?(+l.loss.toFixed(4)):'–'}</td><td>${l.reward!=null?(+l.reward.toFixed(3)):'–'}</td><td>${l.speed!=null?l.speed+' s/it':'–'}</td><td>${l.mem!=null?l.mem+' GiB':'–'}</td><td>${(r.checkpoints||[]).length?(r.checkpoints||[]).join(', '):'–'}</td></tr>`}).join('')||'<tr><td colspan=9 class="mut">还没有训练运行</td></tr>';
  // eval
  const ev=D.eval_results||[];const evF=EVAL_PHASE==='all'?ev:ev.filter(e=>(e.phase||'sft')===EVAL_PHASE);
